@@ -14,7 +14,7 @@
 - GitHub：`MagicalShadowSSS/Agent`
 - 工作分支：`qgea-823`
 - 该副本的 `main` 对应上游提交 `115cb64`。发布整理在独立分支进行，没有在原实验目录或论文目录中操作。
-- 最近已知本地提交：`c2bb3bf`，提交说明为 `Record published QGEA handoff state`。发布包的主要提交是 `c6bb4ab`，提交说明为 `Package QGEA 823 Agent framework`。
+- 发布包的主要提交是 `c6bb4ab`，提交说明为 `Package QGEA 823 Agent framework`。本交接文档已在 `0172c22` 提交并推送到 `origin/qgea-823`。此前状态记录提交为 `c2bb3bf`。
 - 远端地址使用 SSH：`git@github.com:MagicalShadowSSS/Agent.git`。新会话接手时先运行 `git status -sb`、`git log -3 --oneline --decorate` 和 `git branch -vv`，确认本地与远端是否一致，再决定是否还要推送。
 
 原始实验代码和论文文件不在这个独立工作副本中，避免对它们做修改。发布包根目录中的 `qgea/`、`docs/`、`README.md` 等是这份独立副本的整理内容。
