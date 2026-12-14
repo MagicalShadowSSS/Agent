@@ -1,0 +1,7 @@
+{
+  "assets": "../../path/to/prepared_823_assets",
+  "records": "../../path/to/FBDB15K.sqlite",
+  "triples": "../../path/to/FB15K_EntityTriples.txt",
+  "evaluation": "../../path/to/frozen_823_evaluation",
+  "limit": 1
+}
