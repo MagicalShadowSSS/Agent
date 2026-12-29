@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import torch
-from data_run7 import H, ROOT, REPLAY, SPLIT, SPLIT_SHA, check, load, save
+from data_run7 import H, ROOT, REPLAY, SPLIT, SPLIT_SHA, check, check_coverage, load, save
 from method import Model
 
 DEFAULTS = dict(
@@ -247,13 +247,7 @@ def main():
     )
     check(all(k in data for k in parts), "Empty split")
     if not args.smoke and args.action == "train":
-        counts = report["counts"].values()
-        check(
-            len(report["failed"]) == 18
-            and sum(c["cases"] for c in counts) == 4982
-            and sum(c["branches"] for c in counts) == 11363,
-            "run7 coverage changed, see audit.json",
-        )
+        check_coverage(args, report)
     model = train(args, data) if args.action == "train" else restore(args)
     results, rows = evaluate(model, data[args.part])
     save(

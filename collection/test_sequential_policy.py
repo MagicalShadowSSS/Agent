@@ -90,7 +90,7 @@ class StoppingTest(unittest.TestCase):
         no_mn = decision_query_prompt(1, no_mn=True)
         common = no_mn.split('\nReturn only questions', 1)[0]
         self.assertTrue(full.startswith(common))
-        self.assertIn('Generate exactly 1', full)
+        self.assertIn('Generate up to 1', full)
         self.assertIn('M_i=P(Y_i |', full)
         self.assertNotIn('M_i=P(Y_i |', no_mn)
         self.assertNotIn('80,10,10', full)
@@ -98,8 +98,10 @@ class StoppingTest(unittest.TestCase):
         self.assertIn('real cross-modal HISTORY', common)
         self.assertIn('every A-J by the same standard', common)
         self.assertIn('existing five-point grid', full)
-        with self.assertRaises(ValueError):
-            decision_query_prompt(3)
+        self.assertIn('Generate up to 3', decision_query_prompt())
+        for invalid in (0, -1, True, 1.5, '3'):
+            with self.assertRaises(ValueError):
+                decision_query_prompt(invalid)
 
     def test_cited_original_history_is_removed_only_by_receipt_ablation(self):
         r = receipt()
@@ -247,8 +249,10 @@ class ContextAndWireTest(unittest.TestCase):
         self.assertEqual(schema['properties']['questions']['maxItems'], 1)
         candidate = schema['properties']['questions']['items']['properties']['candidate_predictions']
         self.assertEqual(set(candidate['required']), set(LABELS))
-        with self.assertRaises(ValueError):
-            row_generation_schema('attribute', max_questions=3)
+        self.assertEqual(row_generation_schema('attribute', max_questions=3)
+                         ['properties']['questions']['maxItems'], 3)
+        self.assertEqual(row_generation_schema('attribute', max_questions=9)
+                         ['properties']['questions']['maxItems'], 9)
 
     def test_direction_word_cannot_make_missing_source_predicate_executable(self):
         from partition_model_adapter import generated_source_query_available

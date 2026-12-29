@@ -101,7 +101,7 @@ class CandidateForecastTest(unittest.TestCase):
             {'PREDICTOR_PHASE':'mn_forecast'}),'Forecast conditional observations')
         self.assertEqual(phase_system_prompt(prompts,'sequential_predictor',{}),'Generate questions')
 
-    def invoke(self,no_mn=False,no_receipts=False):
+    def invoke(self,no_mn=False,no_receipts=False,limit=1,collect=False):
         from test_sequential_evsi import SequentialWorkflowTest, FixtureTokenizer
         from run_partition_model_pilot import run_case_sequential
         captured=[]
@@ -117,8 +117,11 @@ class CandidateForecastTest(unittest.TestCase):
                         return {'candidate':payload['FOCUS_CANDIDATE'],'O':'D',
                                 'M':'80,10,10','N':'15,65,20'}
                     n=len(payload['QUESTION_GENERATION_CONTEXT']['previous_question_ids'])
-                    return {'questions':[{'question':'Compare source birth year.',
-                        'query':{'focus':'birthYear '+str(n)},'observability':'Actual source year comparison.'}]}
+                    count = payload['QUESTION_GENERATION_LIMIT']
+                    self.assertEqual(schema['properties']['questions']['maxItems'], count)
+                    return {'questions':[{'question':f'Compare source birth year {i}.',
+                        'query':{'focus':f'birthYear {n} {i}'},'observability':'Actual source year comparison.'}
+                        for i in range(count)]}
                 if role.startswith('sequential_reader'):
                     return {'question_id':payload['TASK']['question_id'],
                         'source_observation':{'status':'Support','signature':'year1980',
@@ -132,16 +135,30 @@ class CandidateForecastTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root,source,task=SequentialWorkflowTest().fixture(Path(tmp))
             config={'budget':2,'sequential_context':'compact_clean','predictor_encoding':'rows',
-                'predictor_batching':'joint','questions_per_modality':1,
+                'predictor_batching':'joint',
                 'candidate_conditioned_predictor':True,'known_absence_constraint':True,
                 'matched_initial_information':True,'choice_images':'individual',
                 'choice_records':'preview5','selection_strategy':'llm_selection_no_mn' if no_mn else 'adaptive_evsi',
                 'early_stop':'none','choice_reference':'none',
                 'ablation_flags':{'no_belief':False,'no_receipts':no_receipts}}
+            if limit is not None:
+                config['questions_per_modality'] = limit
+            if collect:
+                config.update(budget=1, collect_all_proposals=True)
             (root/'protocol.json').write_text(json.dumps(config))
             with patch('unified_agent.modality_agents_states.RoleClient',Client):
                 result=run_case_sequential(root,source,task,SimpleNamespace(tokenizer=FixtureTokenizer()))
         return result,captured
+
+    def test_one_round_collects_every_question_with_default_and_custom_limits(self):
+        for limit, expected in ((None, 3), (1, 1), (4, 4)):
+            with self.subTest(limit=limit):
+                result, _ = self.invoke(limit=limit, collect=True)
+                self.assertEqual(result['questions_per_modality'], expected)
+                self.assertEqual(len(result['rounds']), 1)
+                branches = result['branch_receipts']
+                self.assertEqual(len({b['question_id'] for b in branches}), expected)
+                self.assertTrue(all(b['reader_output']['valid'] for b in branches))
 
     def test_mock_end_to_end_exact_evsi_update_and_actual_llm_choice_remain(self):
         result,calls=self.invoke()

@@ -4,11 +4,12 @@ from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import torch
 from torch.nn import functional as F
 
-from data_run7 import WIDTH, load_case, save, question_features
+from data_run7 import MODES, WIDTH, load_case, save, question_features
 from method import Model, gains, rank_loss, observation_loss, centered
 from run import DEFAULTS, selection_key
 
@@ -141,6 +142,38 @@ class MethodTest(unittest.TestCase):
             question_features(q, {}, "attribute") for q in ("birth year", "birth place")
         ]
         self.assertNotEqual(a, b)
+
+    def test_multi_question_replay_training_and_selection(self):
+        task = dict(cohort='example', key='0001', dataset='ds')
+        args = SimpleNamespace(root=Path('run'), replay=Path('replay'), questions_per_modality=3)
+        branches = [dict(question_id=f'q{i}', modality=MODES[i % 3], round_id=1,
+                         question=f'Compare {i}', query={'focus': str(i)}) for i in range(9)]
+        decision = dict(task=task, rounds=[], labels_loaded=False, questions_per_modality=3,
+                        policy_calls=[dict(role='planner_choice')])
+        uris = list('ABCDEFGHIJ')
+        inp = dict(source='src', candidates=[dict(uri=u) for u in uris],
+                   baseline=dict(rank=uris, scores=dict.fromkeys(uris, 0.1), similarity=[0.1]*10))
+        rows = []
+        for count in (0, 7, 9):
+            decision['branch_receipts'] = branches[:count]
+            with patch.object(Path, 'exists', lambda p: p.name != 'failed.json'), \
+                 patch.object(Path, 'is_file', return_value=True), \
+                 patch('data_run7.read', side_effect=[decision, inp, {'ENTITY_EVIDENCE': ''}]), \
+                 patch('data_run7.preview_features', return_value=[[0.0]*20]*10), \
+                 patch('data_run7.choice', side_effect=[2] + [i % 2 for i in range(count)]):
+                status, (row, meta) = load_case(task, args, Path('source'), {'ds': {'src': 'A'}}, Counter())
+            self.assertEqual(status, 'ready')
+            self.assertEqual(len(meta['questions']), count)
+            self.assertEqual(row['pool'], [True]*count + [False]*(9-count))
+            rows.append(row)
+        batch = {k: torch.tensor([r[k] for r in rows]) for k in rows[0]}
+        loss = self.net.objective(batch)['total']
+        self.assertTrue(torch.isfinite(loss))
+        loss.backward()
+        _, idx, ask, values = self.net.predict(batch)
+        self.assertEqual(values.shape, (3, 9))
+        self.assertFalse(ask[0])
+        self.assertLess(idx[1], 7)
 
     def test_missing_replay_is_not_a_negative(self):
         task = {"cohort": "example", "key": "0001"}

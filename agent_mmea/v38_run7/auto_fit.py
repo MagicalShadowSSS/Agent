@@ -97,12 +97,7 @@ def collect(args):
     report = dict(counts=counts, failed=failed, failed_by_split=by_split, pending={})
     ds.save(args.out / "audit.json", report)
     if not args.smoke:
-        ds.check(
-            len(failed) == 18
-            and sum(c["cases"] for c in counts.values()) == 4982
-            and sum(c["branches"] for c in counts.values()) == 11363,
-            "Unexpected run7 coverage",
-        )
+        ds.check_coverage(args, report)
     result = {}
     for part, entries in records.items():
         data, meta = zip(*(entries[i] for i in sorted(entries)))

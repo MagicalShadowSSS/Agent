@@ -276,7 +276,8 @@ class ProbabilityTest(unittest.TestCase):
             {"questions": [item(q) for q in questions]}, "visual",
             id_prefix="visual.r1")
         self.assertEqual(decoded["valid_count"], 2)
-        self.assertEqual(mn_question_generation_schema("visual")["properties"]["questions"]["maxItems"], 2)
+        self.assertEqual(mn_question_generation_schema("visual")["properties"]["questions"]["maxItems"], 3)
+        self.assertEqual(mn_question_generation_schema("visual", 2)["properties"]["questions"]["maxItems"], 2)
 
     def test_near_deterministic_n_cannot_omit_unknown(self):
         from sequential_contracts import decode_mn_question_generation

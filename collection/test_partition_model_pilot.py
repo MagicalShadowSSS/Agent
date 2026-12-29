@@ -53,6 +53,32 @@ class ModelPilotTest(unittest.TestCase):
             path.write_text('Test prompt.')
         return root, source, task
 
+    def test_prepare_question_limit_and_prompt(self):
+        from run_partition_model_pilot import main
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture, source, task = self.make_source(Path(tmp))
+            (fixture / 'prompts').rename(source / 'prompts')
+            (source / 'runtime_model.json').write_text('{}')
+            (source / 'tasks.json').write_text(json.dumps([task]))
+            for n, options, wording in [
+                (3, [], 'up to 3'),
+                (4, ['--questions-per-modality', '4', '--predictor-encoding', 'rows',
+                     '--sequential-context', 'compact_clean', '--candidate-conditioned-predictor',
+                     '--matched-initial-information', '--known-absence-constraint'], 'up to 4'),
+                (1, ['--questions-per-modality', '1', '--strict-question-quota'], 'exactly 1'),
+            ]:
+                root = Path(tmp) / str(n)
+                argv = ['pilot', 'prepare', '--policy-mode', 'sequential_evsi', '--budget', '1',
+                        '--source', str(source), '--root', str(root), '--n', '1', *options]
+                with patch('sys.argv', argv):
+                    main()
+                config = json.loads((root / 'protocol.json').read_text())
+                self.assertEqual(config['questions_per_modality'], n)
+                self.assertEqual(config['budget'], 1)
+                prompt = (root / 'prompts/sequential_predictor.system.txt').read_text()
+                self.assertIn('Generate ' + wording, prompt)
+                self.assertNotIn('{QUOTA}', prompt)
+
     def invoke(self, positive, reader_valid=True, predictor_fail=False):
         captured = []
 

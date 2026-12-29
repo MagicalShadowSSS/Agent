@@ -14,6 +14,12 @@ This branch contains the run7 research code. Start with [method.py](agent_mmea/v
 | Ranking | [evaluation/mrr](evaluation/mrr) | Recover full-library ranks and calculate MRR and MRR@10 |
 | Policy comparisons | [evaluation/policy](evaluation/policy) | Compare selectors on shared questions and compare fixed templates with dynamic questions |
 
+## Question count
+
+For `--policy-mode sequential_evsi`, set `--questions-per-modality N` during preparation. N must be a positive integer and defaults to 3, allowing up to nine proposals across the three modalities in one round. The ordinary mode accepts up to N useful, executable questions. With `--strict-question-quota`, a modality must return exactly N executable questions or abstain. Training masks unused slots in the pool of 3 x N proposals. The query budget is separate. Use `--budget 1` for a single selection round.
+
+The historical run7 protocol explicitly set this cap to 1. This default applies to new collection runs and does not alter the archived run7 setup or results.
+
 Run7 allows one query per entity. Collection evaluates available branches independently to obtain training observations. The frozen Choice vote is compared with the official alignment label to construct correct-versus-incorrect pairs within a state. The Reader supplies observation supervision. Training freezes the base distribution after the first stage and learns the question residual and score adjustment together. At inference the trained selector uses the preview and question features. The selected branch supplies the vote change and evidence for reranking the ten candidates.
 
 ## Local checks

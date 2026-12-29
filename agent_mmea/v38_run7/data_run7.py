@@ -60,6 +60,10 @@ def manifest(args):
             ds,
         )
     cfg = read(args.root / "protocol.json")
+    # Archived run7 used one proposal per modality. New collectors record the cap.
+    args.questions_per_modality = cfg.get("questions_per_modality", 1)
+    check(type(args.questions_per_modality) is int and args.questions_per_modality > 0,
+          "Invalid questions_per_modality in protocol")
     check(
         cfg["budget"] == 1 and cfg["collect_all_proposals"] and not cfg["training"],
         "Expected one-round run7",
@@ -68,6 +72,18 @@ def manifest(args):
     if args.source:
         check(args.source.resolve() == source.resolve(), "Source mismatch")
     return tasks, sets, source
+
+
+def check_coverage(args, report):
+    cases = sum(c["cases"] for c in report["counts"].values())
+    branches = sum(c["branches"] for c in report["counts"].values())
+    failed = len(report["failed"])
+    limit = getattr(args, "questions_per_modality", 1)
+    if limit == 1:
+        check((failed, cases, branches) == (18, 4982, 11363), "Unexpected run7 coverage")
+    else:
+        check(cases + failed == 5000 and 0 < branches <= cases * len(MODES) * limit,
+              "Unexpected multi-question coverage")
 
 
 def choice(path, t, uris, role, source):
@@ -230,9 +246,13 @@ def load_case(t, args, source, labels, stats):
     check(d["task"] == t and len(d["rounds"]) <= 1 and not d["labels_loaded"], rel)
     bs = d["branch_receipts"]
     ids = [b["question_id"] for b in bs]
+    limit = getattr(args, "questions_per_modality", d.get("questions_per_modality", 1))
+    counts = Counter(b["modality"] for b in bs)
     check(
-        len(set(ids)) == len(ids) <= 3 and len({b["modality"] for b in bs}) == len(bs),
-        f"Repeated continuation outside the run7 one-proposal contract {rel}",
+        type(limit) is int and limit > 0 and d.get("questions_per_modality", limit) == limit
+        and len(set(ids)) == len(ids)
+        and all(m in MODES and n <= limit for m, n in counts.items()),
+        f"Repeated question ID or invalid per-modality question count {rel}",
     )
     paths = [target / "initial.json"] + [
         target / "branches" / (hashlib.sha256(q.encode()).hexdigest()[:20] + ".json")
@@ -283,7 +303,7 @@ def load_case(t, args, source, labels, stats):
     npos = votes.count(y)
     stats["preference_states"] += int(0 < npos < len(bs))
     stats["pairs"] += npos * (len(bs) - npos)
-    pad = 3 - len(bs)
+    pad = len(MODES) * limit - len(bs)
     data = dict(
         preview=x,
         retrieval=scores,

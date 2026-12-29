@@ -4,7 +4,8 @@ import re
 
 from hypothesis_partition import LABELS
 from partition_v2_contracts import build_predictor_payload
-from sequential_contracts import PROBABILITY_TRIPLES, MODALITIES, QUERY_KINDS
+from sequential_contracts import (PROBABILITY_TRIPLES, MODALITIES, QUERY_KINDS,
+                                  MAX_GENERATED_QUESTIONS_PER_MODALITY, validate_question_limit)
 
 
 DEFAULT_STOPPING = {'posterior_threshold': .95, 'margin_threshold': .5,
@@ -12,9 +13,8 @@ DEFAULT_STOPPING = {'posterior_threshold': .95, 'margin_threshold': .5,
 
 
 def fixed_question_quota_schema(schema, quota):
-    """Permit abstention or the declared fixed quota, never a variable 1-2."""
-    if quota not in (1, 2):
-        raise ValueError('Question quota must be one or two')
+    """Permit abstention or the declared fixed positive quota."""
+    validate_question_limit(quota)
     full = deepcopy(schema)
     full['properties']['questions'].update(minItems=quota, maxItems=quota)
     # LMFE's empty-array branch may consume an item despite maxItems=0.
@@ -59,11 +59,10 @@ If no usable comparison exists, use null signature, empty refs and Unknown.
 Do not output identity probabilities or select an entity."""
 
 
-def decision_query_prompt(question_quota=1, no_mn=False):
+def decision_query_prompt(question_quota=MAX_GENERATED_QUESTIONS_PER_MODALITY, no_mn=False):
     """One coherent question task; No-M/N removes only likelihood prediction."""
-    if question_quota not in (1, 2):
-        raise ValueError('Question quota must be fixed at one or two')
-    prompt = f"""Generate exactly {question_quota} new executable verification question(s) for MODALITY.
+    validate_question_limit(question_quota)
+    prompt = f"""Generate up to {question_quota} new executable verification question(s) for MODALITY.
 Return an empty questions array only if no useful grounded verification is possible.
 The program, not you, chooses a question; a separate LLM chooses the final entity.
 
@@ -175,7 +174,8 @@ def observation_context(output):
 
 def compact_predictor_context(preview, names, modality, beliefs, receipts,
                               executed_ids, executed_queries, counts,
-                              no_belief=False, no_receipts=False, question_limit=2,
+                              no_belief=False, no_receipts=False,
+                              question_limit=MAX_GENERATED_QUESTIONS_PER_MODALITY,
                               preview_only_metadata=False):
     # Actual facts are transmitted exactly once, through cross-modal HISTORY.
     # Acquired raw rows must not bypass no-receipts or duplicate the receipts.
@@ -204,9 +204,7 @@ def compact_predictor_context(preview, names, modality, beliefs, receipts,
         payload['CANDIDATE_BELIEFS'] = dict(beliefs)
         payload['BELIEF_GROUPS'] = belief_frontier(beliefs)
     payload['OBSERVATION_ORDER'] = ['Support', 'Conflict', 'Unknown']
-    if question_limit not in (1, 2):
-        raise ValueError('Question limit must be fixed at one or two')
-    payload['QUESTION_GENERATION_LIMIT'] = question_limit
+    payload['QUESTION_GENERATION_LIMIT'] = validate_question_limit(question_limit)
     payload['QUESTION_GENERATION_CONTEXT'] = {
         'mode': 'free_generation', 'modality': modality,
         'previous_question_ids': sorted(executed_ids),
@@ -228,7 +226,7 @@ def compact_predictor_context(preview, names, modality, beliefs, receipts,
     return payload
 
 
-def row_generation_schema(modality, encoding='rows', max_questions=2,
+def row_generation_schema(modality, encoding='rows', max_questions=MAX_GENERATED_QUESTIONS_PER_MODALITY,
                           source_hints=None, separate_candidate_query=False,
                           known_unavailable=None):
     """A-J keyed rows [O, M, N]; retain complete 5-point probability triples.
@@ -239,8 +237,7 @@ def row_generation_schema(modality, encoding='rows', max_questions=2,
     """
     if modality not in MODALITIES:
         raise ValueError('Unknown Predictor modality')
-    if max_questions not in (1, 2):
-        raise ValueError('Question limit must be fixed at one or two')
+    validate_question_limit(max_questions)
     query_props = {'focus': {'type': 'string', 'minLength': 1, 'maxLength': 160}}
     if modality == 'relation':
         query_props.update(direction={'type': 'string', 'enum': ['incoming', 'outgoing', 'any']},
@@ -478,7 +475,7 @@ def choice_evidence_stop(receipts, chosen_handle, planner_continue=None,
                        else 'grounded_evidence_and_choice_agreement')}
 
 
-ROW_PREDICTOR_PROMPT = """Generate up to two NEW executable questions for this MODALITY from SRC
+ROW_PREDICTOR_PROMPT = """Generate up to {QUOTA} NEW executable questions for this MODALITY from SRC
 and all A-J previews. Each question uses the same comparison standard for all ten candidates.
 Ask a SRC-anchored verification that can be answered for each candidate individually. Do NOT
 ask "which candidate", rank candidates by a property, ask for a largest/smallest value, or use
@@ -595,7 +592,7 @@ These examples illustrate how observability changes conditional outcomes. Derive
 """
 
 
-GROUNDED_SHORT_PREDICTOR_PROMPT = """Generate exactly {QUOTA} new executable questions for MODALITY;
+GROUNDED_SHORT_PREDICTOR_PROMPT = """Generate up to {QUOTA} new executable questions for MODALITY;
 return zero only if no useful SRC-grounded question is possible. Compare SRC to ALL A-J by the
 same factual standard. You generate questions and conditional Reader-observation likelihoods;
 the program computes EVSI, updates belief, and makes a separate LLM entity choice.
@@ -635,7 +632,7 @@ For relation query also include direction (incoming/outgoing/any) and neighbor.
 """
 
 
-QUESTION_ONLY_PROMPT = """Generate exactly {QUOTA} NEW executable questions for MODALITY,
+QUESTION_ONLY_PROMPT = """Generate up to {QUOTA} NEW executable questions for MODALITY,
 or zero only when no useful SRC-grounded comparison is available. Each question compares the
 actual SRC fact to ALL A-J under the same role, scope and time. Use visible names, same-modality
 Preview=5, current beliefs and real cross-modal HISTORY to target unresolved alternatives.

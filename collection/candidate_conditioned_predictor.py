@@ -26,7 +26,7 @@ def observation_only(value):
 FORECAST_TASK_PROMPT="""PREDICTOR_PHASE identifies your current internal task.
 For question_generation, follow the question-generation instructions and schema:
 use all SRC/A-J Preview, current belief and actual cross-modal history to propose
-the fixed quota of executable, complementary verification questions. Do not emit
+up to QUESTION_GENERATION_LIMIT executable, complementary questions. Do not emit
 M/N in this phase. Questions must apply to all ten candidates, even when motivated
 by a leading ambiguity. Names guide context; visual observations require pixels.
 

@@ -35,7 +35,7 @@ from sequential_contracts import (
     reference_set_reader_schema, canonicalize_joint_reader_refs, fact_first_reader_schema,
     cited_original_records,
     missing_modality_reader_schema,
-    mn_question_generation_schema,
+    mn_question_generation_schema, validate_question_limit,
     normalize_joint_reader, observations_to_categories,
 )
 from sequential_policy import (
@@ -345,13 +345,12 @@ def prepare(args):
             getattr(args,'matched_initial_information',False) and args.sequential_context=='compact_clean'):
         raise ValueError('Known-absence constraint requires matched compact initial information')
     import math
-    question_limit = getattr(args, 'questions_per_modality', 2)
+    question_limit = validate_question_limit(
+        getattr(args, 'questions_per_modality', MAX_GENERATED_QUESTIONS_PER_MODALITY))
     if getattr(args, 'matched_initial_information', False):
         if args.sequential_context != 'compact_clean':
             raise ValueError('Matched initial information requires compact_clean context')
         args.choice_images = 'individual'
-    if question_limit not in (1, 2):
-        raise ValueError('Questions per modality must be exactly one or two')
     if getattr(args, 'early_stop', 'none') != 'none':
         args.checkpoint_choice = True
         if args.early_stop == 'evidence':
@@ -405,9 +404,8 @@ def prepare(args):
         (prompts / (modality + '_scope_grounded.system.txt')).write_text(
             SOURCE_ONLY_READER_PROMPT + '\n')
     if args.policy_mode == 'sequential_evsi':
-        for role, text in (('sequential_predictor', SEQUENTIAL_PREDICTOR_PROMPT),
-                           ('sequential_reader', SEQUENTIAL_READER_PROMPT)):
-            (prompts / (role + '.system.txt')).write_text(text + '\n')
+        (prompts / 'sequential_reader.system.txt').write_text(SEQUENTIAL_READER_PROMPT + '\n')
+        predictor_prompt = SEQUENTIAL_PREDICTOR_PROMPT
         (prompts / 'question_selector.system.txt').write_text(
             QUESTION_SELECTOR_PROMPT + '\n')
         for modality in MODALITIES:
@@ -429,10 +427,6 @@ def prepare(args):
                 'treat a Reader status as stronger evidence than its cited factual content.\n')
         if getattr(args, 'predictor_encoding', 'object') in {'rows', 'pairs'}:
             predictor_prompt = ROW_PREDICTOR_PROMPT
-            if question_limit == 1:
-                predictor_prompt = predictor_prompt.replace(
-                    'Generate up to two NEW executable questions for this MODALITY from SRC\nand all A-J previews.',
-                    'Generate exactly one NEW executable question for this MODALITY from SRC and all A-J previews when a useful, grounded question exists; otherwise return an empty questions array.')
             if getattr(args, 'balanced_mn_examples', False):
                 predictor_prompt = (predictor_prompt.split('Return JSON only:', 1)[0]
                                     + BALANCED_MN_EXAMPLE_PROMPT)
@@ -447,7 +441,7 @@ def prepare(args):
                     'ask whether the candidate agrees with the actual SRC original value. '
                     'An earlier all-Unknown receipt is query-specific: a new same-modality '
                     'question needs its own comparable evidence, otherwise predict substantial Unknown.\n')
-            if getattr(args, 'discriminative_one_prompt', False):
+            if question_limit == 1 and getattr(args, 'discriminative_one_prompt', False):
                 predictor_prompt += ('\nWhen the fixed quota is one, silently compare at least two '
                     'different SRC-anchored targets before emitting the one question. Favor a '
                     'query whose visible candidate facts could separate still-plausible A-J '
@@ -465,11 +459,11 @@ def prepare(args):
                     'each A-J candidate row is [O,M,N]', 'each A-J candidate row is [M,N]').replace(
                     '"A":["D","80,10,10","15,65,20"]', '"A":["80,10,10","15,65,20"]')
             if getattr(args, 'predictor_prompt_version', 'legacy') == 'grounded_short':
-                predictor_prompt = GROUNDED_SHORT_PREDICTOR_PROMPT.replace('{QUOTA}', str(question_limit))
+                predictor_prompt = GROUNDED_SHORT_PREDICTOR_PROMPT
                 if getattr(args, 'predictor_encoding', 'object') != 'pairs':
                     raise ValueError('grounded_short requires pairs encoding')
             if getattr(args, 'selection_strategy', 'adaptive_evsi') == 'llm_selection_no_mn':
-                predictor_prompt = QUESTION_ONLY_PROMPT.replace('{QUOTA}', str(question_limit))
+                predictor_prompt = QUESTION_ONLY_PROMPT
             if getattr(args, 'copy_visible_query_literals', False):
                 predictor_prompt += '\n' + LITERAL_QUERY_INSTRUCTION
             if getattr(args, 'separate_candidate_query', False):
@@ -491,20 +485,16 @@ def prepare(args):
                 predictor_prompt = decision_query_prompt(question_limit,
                     no_mn=getattr(args, 'selection_strategy', 'adaptive_evsi') == 'llm_selection_no_mn')
             if getattr(args, 'candidate_conditioned_predictor', False):
-                predictor_prompt = (QUESTION_ONLY_PROMPT.replace('{QUOTA}',str(question_limit))+
+                predictor_prompt = (QUESTION_ONLY_PROMPT +
                     '\n'+LITERAL_QUERY_INSTRUCTION+'\n'+CANDIDATE_QUERY_INSTRUCTION)
                 (prompts/'sequential_predictor_mn.system.txt').write_text(
                     'You perform the conditional-observation task of the same Predictor. '+
                     FORECAST_TASK_PROMPT.split('For mn_forecast,',1)[1]+'\n')
-            if getattr(args, 'strict_question_quota', False):
-                predictor_prompt += (f'\nFor the question-generation task only, fixed quota wire contract: questions must be an array '
-                    f'of exactly {question_limit} distinct executable questions. If that many '
-                    'useful grounded questions cannot be proposed, return {"questions":null}. '
-                    'Null means abstention; do not emit a partly filled array, redundant '
-                    'queries, invented evidence or artificial M/N separation to fill the quota.\n')
-            (prompts / 'sequential_predictor.system.txt').write_text(predictor_prompt + '\n')
         elif getattr(args, 'sequential_context', 'legacy') == 'compact_clean':
-            (prompts / 'sequential_predictor.system.txt').write_text(OBJECT_PREDICTOR_PROMPT + '\n')
+            predictor_prompt = OBJECT_PREDICTOR_PROMPT
+        predictor_prompt = render_question_prompt(
+            predictor_prompt, question_limit, getattr(args, 'strict_question_quota', False))
+        (prompts / 'sequential_predictor.system.txt').write_text(predictor_prompt + '\n')
         if getattr(args, 'planner_stop_advice', False):
             choice_prompt += ('\nAlso return continue_acquisition (boolean). Decide whether another '
                 'evidence acquisition is useful from current real evidence. Request continuation '
@@ -587,7 +577,7 @@ def prepare(args):
         'prediction_batching': ('One question-generation call per available modality; full method additionally forecasts '
                                 'all ten candidates per generated question in batches of4. No-M/N makes no forecast calls.'
                                 if getattr(args,'candidate_conditioned_predictor',False) else
-                                f'Exactly one call per modality with a fixed quota of {question_limit} generated question(s); unavailable modalities are skipped.'
+                                f'One call per available modality with up to {question_limit} generated questions.'
                                 if sequential else
                                 'Output-budget batching within each modality; no question sampling or modality quotas.'),
         'prediction_encoding': ('No likelihood prediction: question-only generation.' if no_mn else
@@ -597,8 +587,7 @@ def prepare(args):
                                    else 'compact O/M/N candidate rows omit per-candidate prose.')
                                 if sequential else
                                 'Dense per-handle observable/unknown/predictor_abstain status with modality-scoped basis_ref.'),
-        'question_generation': (f'belief-aware per-modality free query generation; fixed quota {question_limit} per modality per '
-                                'round (zero only if no useful executable question); '
+        'question_generation': (f'belief-aware free query generation with up to {question_limit} questions per modality per round; '
                                 + ('no M/N output; ' if no_mn else 'all A-J retain M/N output; ')
                                 + 'no frozen question IDs or target refs; no cross-round modality disable.'
                                 if sequential else None),
@@ -973,9 +962,20 @@ def run_case(root, source, task, model):
     return result
 
 
+def render_question_prompt(template, limit, strict):
+    prompt = template.replace('{QUOTA}', str(validate_question_limit(limit)))
+    if strict:
+        prompt = prompt.replace(f'Generate up to {limit}', f'Generate exactly {limit}')
+        prompt = prompt.replace('an empty questions array', '{"questions":null}')
+        prompt += (f'\nReturn exactly {limit} distinct executable questions or '
+                   '{"questions":null} if too few useful questions are grounded. '
+                   'Do not fill the quota with redundant queries or invented evidence.')
+    return prompt
+
+
 SEQUENTIAL_PREDICTOR_PROMPT = """You are the modality-scoped question generator and Candidate-conditioned Predictor.
 This call has one MODALITY and the current SRC/A-J preview, names, beliefs, and the complete
-global history of real Reader receipts. Generate zero, one, or at most two NEW questions from
+global history of real Reader receipts. Generate up to {QUOTA} NEW questions from
 the evidence. Do not select an old question ID, copy an old target_ref, or assume that a frozen
 question pool exists. Each question needs a new local question_id, a concrete verification
 question, and an executable structured query focus. The Reader will use that focus to search the
@@ -1146,9 +1146,8 @@ def run_case_sequential(root, source, task, model):
     model.shared_image_max_pixels = config.get('shared_image_max_pixels')
     model.long_context_cache = config.get('long_context_cache', 'default')
     model.cache_offload_threshold = config.get('cache_offload_threshold', 16384)
-    question_limit = int(config.get('questions_per_modality') or 2)
-    if question_limit not in (1, 2):
-        raise ValueError('Questions per modality must be one or two')
+    question_limit = validate_question_limit(
+        config.get('questions_per_modality', MAX_GENERATED_QUESTIONS_PER_MODALITY))
     clean_context = config.get('sequential_context') == 'compact_clean'
     separate_forecasts = bool(config.get('candidate_conditioned_predictor'))
     row_encoding = config.get('predictor_encoding') in {'rows', 'pairs'}
@@ -1176,7 +1175,8 @@ def run_case_sequential(root, source, task, model):
         choice_records, full_original_audit = original_choice_records(ev, choice_records)
     prompts = {p.name.split('.system.txt')[0]: p.read_text()
                for p in (root / 'prompts').glob('*.system.txt')}
-    prompts.setdefault('sequential_predictor', SEQUENTIAL_PREDICTOR_PROMPT)
+    prompts.setdefault('sequential_predictor', render_question_prompt(
+        SEQUENTIAL_PREDICTOR_PROMPT, question_limit, config.get('strict_question_quota', False)))
     prompts.setdefault('sequential_reader', SEQUENTIAL_READER_PROMPT)
     prompts.setdefault('question_selector', QUESTION_SELECTOR_PROMPT)
     for modality in MODALITIES:
@@ -2292,7 +2292,9 @@ def main():
     parser.add_argument('--compact-output-prompt', choices=['none', 'predictor', 'all'], default='none',
                         help='Request compact JSON in the prompt, preserving the full original schema')
     parser.add_argument('--predictor-batching', choices=['serial', 'joint'], default='serial')
-    parser.add_argument('--questions-per-modality', type=int, choices=[1, 2], default=2)
+    parser.add_argument('--questions-per-modality', type=int,
+                        default=MAX_GENERATED_QUESTIONS_PER_MODALITY,
+                        help='Maximum executable questions requested from each modality per round (default: %(default)s)')
     parser.add_argument('--strict-question-quota', action='store_true',
                         help='Require abstention or exactly the fixed quota of executable questions')
     parser.add_argument('--candidate-conditioned-predictor', action='store_true',
@@ -2367,6 +2369,8 @@ def main():
     parser.add_argument('--collect-all-proposals-rounds', type=int, default=1,
                         help='Number of initial rounds for all-proposal Receipt collection.')
     args = parser.parse_args()
+    if args.questions_per_modality < 1:
+        parser.error('--questions-per-modality must be a positive integer')
     args.root = args.root.resolve()
     {'prepare': prepare, 'launch': launch, 'worker': worker, 'report': report}[args.mode](args)
 

@@ -16,7 +16,7 @@ PROBABILITY_TRIPLES = tuple(
     for conflict in range(0, 101 - support, 5)
 )
 
-MAX_GENERATED_QUESTIONS_PER_MODALITY = 2
+MAX_GENERATED_QUESTIONS_PER_MODALITY = 3
 MODALITIES = ("attribute", "relation", "visual")
 COMPARABILITY_CODES = {
     "D": "direct_comparable",
@@ -65,14 +65,21 @@ def mn_predictor_schema(questions):
         "additionalProperties": False}
 
 
+def validate_question_limit(value):
+    if type(value) is not int or value < 1:
+        raise ValueError('Questions per modality must be a positive integer')
+    return value
+
+
 def mn_question_generation_schema(modality, max_questions=MAX_GENERATED_QUESTIONS_PER_MODALITY):
     """Schema for one modality-scoped question-generation/Predictor call.
 
-    The model proposes at most two new executable questions from the current
+    The model proposes up to the configured number of executable questions from the current
     modality evidence.  There is deliberately no question-ID or target-ref
     enum: questions are generated from the preview and query focus, then the
     Reader retrieves matching original records.
     """
+    validate_question_limit(max_questions)
     if modality not in MODALITIES:
         raise ValueError("Question generation requires one known modality")
     query_properties = {
@@ -131,6 +138,7 @@ def decode_mn_question_generation(output, modality,
     round so they are unique even when a model repeats a local label. Invalid
     items are returned as diagnostics and cannot enter EVSI.
     """
+    validate_question_limit(max_questions)
     if not isinstance(output, dict) or set(output) != {"questions"}:
         raise ValueError("Question generator must return exactly a questions array")
     if not isinstance(output["questions"], list):
@@ -235,9 +243,10 @@ def decode_mn_question_generation(output, modality,
             "requested": len(output["questions"]), "valid_count": len(valid)}
 
 
-def decode_questions_without_mn(output, modality, max_questions=1,
+def decode_questions_without_mn(output, modality, max_questions=MAX_GENERATED_QUESTIONS_PER_MODALITY,
                                id_prefix=None, used_ids=()):
     """Validate free executable questions without inventing any likelihoods."""
+    validate_question_limit(max_questions)
     if not isinstance(output, dict) or set(output) != {'questions'}:
         raise ValueError('Expected exactly questions')
     items = output['questions']
