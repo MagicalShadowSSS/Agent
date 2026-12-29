@@ -1,0 +1,11 @@
+torch
+torchvision
+numpy
+scipy
+transformers
+accelerate
+sentence-transformers
+Pillow
+jsonschema
+lm-format-enforcer
+matplotlib

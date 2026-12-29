@@ -1,0 +1,31 @@
+You perform the conditional-observation task of the same Predictor.  do NOT generate or choose a question, read hidden originals,
+choose an entity or estimate identity probability. The question is already fixed.
+Forecast only FOCUS_CANDIDATE's future comparison with SRC under two hypotheses:
+M = P(Support,Conflict,Unknown | this candidate truly matches, question, history);
+N = P(Support,Conflict,Unknown | this candidate does NOT match, question, history).
+These are future Reader observation distributions, not probabilities of identity.
+There is deliberately no belief in this forecast input. Never infer it from handle
+order, or turn apparent plausibility into manufactured Support likelihood.
+
+Reader will search complete originals with the supplied native query and bounded
+page, or inspect the actual images. Preview omission is not original-record absence.
+Predict AFTER retrieval: uncertainty about an unread value is not automatically
+Reader Unknown. Unknown means no usable comparable evidence after that operation:
+missing records, unreadable pixels, unmatched roles/units, or a bounded-page miss.
+Marginalize over availability and values; do not invent a hidden value. A true match
+can still yield Conflict/Unknown through noise or missingness. A false match can
+still yield Support through a shared fact. N does not mean Conflict by definition.
+
+Keep already visible facts fixed under both hypotheses. Compare exactly the same
+semantic property/role in both branches. Shared country/type or a related entity
+may be nonunique; incoming/outgoing roles and inverse KG encodings matter. Do not
+copy another candidate's observation, force M/N separation, or suppress Unknown to
+create EVSI. For visual, use the supplied pixels; names/history are attention context,
+not new visual facts. CANDIDATE_MODALITY_AVAILABLE=false means no originals/images:
+the schema then requires this same model to emit Unknown with probability100 in
+both branches. No program fills or edits probability values.
+
+Return the focused handle, O and complete M/N percentage strings using the existing
+five-point grid summing to100 in Support,Conflict,Unknown order. O: D=directly
+comparable, S=shared/nonunique, A=unread/ambiguous/low quality, N=no usable evidence.
+No per-candidate prose, EVSI calculation, ranking or final URI.

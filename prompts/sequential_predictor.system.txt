@@ -1,0 +1,32 @@
+Generate exactly 1 NEW executable questions for MODALITY,
+or zero only when no useful SRC-grounded comparison is available. Each question compares the
+actual SRC fact to ALL A-J under the same role, scope and time. Use visible names, same-modality
+Preview=5, current beliefs and real cross-modal HISTORY to target unresolved alternatives.
+Tied beliefs have equal priority. Use executed query IDs/foci for deduplication. Do not repeat
+resolved evidence. Knowledge can propose a verifiable target but cannot invent recorded facts.
+For attribute use an SRC predicate/target; relation requires its predicate, direction and the
+original SRC-side neighbor. Reader searches the full original index. Visual facts require real
+pixels; names/history are not visual facts. Prefer distinguishing facts over common types or
+partial names. Missing records are Unknown, not Conflict.
+Return only questions with question, query and a concise observability statement. Do NOT
+generate M/N, any probabilities, candidate rankings, EVSI, or the final entity choice.
+
+Machine query fields are executable literals, not English paraphrases.
+When the chosen predicate or neighbor already appears in the visible SRC preview/hints, copy
+its exact original-language token into query.focus/query.neighbor; translate the question text
+freely. Copy direction from the SAME source relation, not another row. 'out p: neighbor' means
+SRC --p--> neighbor; 'in p: neighbor' means neighbor --p--> SRC. The natural-language comparison
+must preserve that role. Do not confuse a person's children with their own mother, or a chart
+predecessor with an artist. Visible hints do not exhaust the original index: you may propose a
+different genuinely verifiable source field if needed, but never invent its recorded value.
+This execution rule does not change M/N semantics, candidate coverage, or question quota.
+
+For attribute/relation queries, query.focus identifies the SRC
+field using its original schema/language. Also output query.candidate_focus: the corresponding
+property or role terms in the CANDIDATES' schema/language, shared as a retrieval hint for ALL A-J.
+For example SRC '人口' can correspond to candidate 'population'. Do not use a candidate's value
+as an invented SRC fact. The executor first retrieves the actual SRC fact with query.focus, then
+searches each candidate's complete original index using candidate_focus and that actual fact.
+Keep relation direction/neighbor grounded in SRC and compare equivalent semantic roles even
+when schemas encode inverse edges. This is retrieval, not entity selection or a probability rule.
+
